@@ -1,122 +1,220 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'models/jornada.dart';
+import 'models/trecho_veiculo.dart';
+import 'models/veiculo.dart';
+import 'repositories/repositorio_jornada.dart';
+import 'repositories/repositorio_veiculo.dart';
+import 'screens/tela_principal.dart';
+import 'services/servico_jornada.dart';
+
 void main() {
-  runApp(const MyApp());
+  // No navegador o sqflite nao e suportado; usa memoria apenas para testes visuais.
+  final RepositorioVeiculo? repoVeiculoWeb = kIsWeb
+      ? _RepositorioVeiculoMemoriaWeb()
+      : null;
+  final RepositorioJornada? repoJornadaWeb = kIsWeb
+      ? _RepositorioJornadaMemoriaWeb()
+      : null;
+  final ServicoJornada? servicoJornadaWeb = kIsWeb
+      ? ServicoJornada(
+          repositorioJornada: repoJornadaWeb,
+          repositorioVeiculo: repoVeiculoWeb,
+        )
+      : null;
+
+  runApp(
+    AplicativoRotaFlow(
+      repositorioVeiculo: repoVeiculoWeb,
+      repositorioJornada: repoJornadaWeb,
+      servicoJornada: servicoJornadaWeb,
+    ),
+  );
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+/// Widget raiz do aplicativo RotaFlow.
+class AplicativoRotaFlow extends StatelessWidget {
+  final RepositorioVeiculo? repositorioVeiculo;
+  final RepositorioJornada? repositorioJornada;
+  final ServicoJornada? servicoJornada;
 
-  // This widget is the root of your application.
+  const AplicativoRotaFlow({
+    super.key,
+    this.repositorioVeiculo,
+    this.repositorioJornada,
+    this.servicoJornada,
+  });
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
+      title: 'RotaFlow',
       theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      home: TelaPrincipal(
+        repositorioVeiculo: repositorioVeiculo,
+        repositorioJornada: repositorioJornada,
+        servicoJornada: servicoJornada,
+      ),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
+/// Repositorio temporario em memoria para permitir execucao de veiculos no navegador.
+class _RepositorioVeiculoMemoriaWeb extends RepositorioVeiculo {
+  final List<Veiculo> _itens = [];
+  int _proximoId = 1;
 
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+  Future<int> inserir(Veiculo veiculo) async {
+    final int id = _proximoId++;
+    _itens.add(
+      Veiculo(
+        id: id,
+        placa: veiculo.placa,
+        tipo: veiculo.tipo,
+        apelido: veiculo.apelido,
+      ),
+    );
+    return id;
   }
 
   @override
-  Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
+  Future<Veiculo?> buscarPorId(int id) async {
+    for (final Veiculo veiculo in _itens) {
+      if (veiculo.id == id) {
+        return veiculo;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<List<Veiculo>> listarTodos() async {
+    return List<Veiculo>.unmodifiable(_itens);
+  }
+}
+
+/// Repositorio temporario em memoria para permitir execucao de jornadas no navegador.
+class _RepositorioJornadaMemoriaWeb extends RepositorioJornada {
+  final List<Jornada> _jornadas = [];
+  final List<TrechoVeiculo> _trechos = [];
+  int _proximoJornadaId = 1;
+  int _proximoTrechoId = 1;
+
+  @override
+  Future<Jornada?> buscarJornadaAtiva() async {
+    for (final Jornada jornada in _jornadas) {
+      if (jornada.estaAtiva) {
+        return jornada;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<TrechoVeiculo?> buscarTrechoAtivo(int jornadaId) async {
+    for (final TrechoVeiculo trecho in _trechos) {
+      if (trecho.jornadaId == jornadaId && trecho.estaAtivo) {
+        return trecho;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<List<TrechoVeiculo>> listarTrechosPorJornada(int jornadaId) async {
+    return _trechos.where((t) => t.jornadaId == jornadaId).toList();
+  }
+
+  @override
+  Future<bool> possuiVisitaAberta(int jornadaId) async => false;
+
+  @override
+  Future<Jornada> iniciarJornadaComTrecho({
+    required DateTime inicio,
+    required int veiculoId,
+    int? kmInicial,
+  }) async {
+    final int jornadaId = _proximoJornadaId++;
+    final Jornada jornada = Jornada(id: jornadaId, inicio: inicio);
+    _jornadas.add(jornada);
+
+    _trechos.add(
+      TrechoVeiculo(
+        id: _proximoTrechoId++,
+        jornadaId: jornadaId,
+        veiculoId: veiculoId,
+        inicio: inicio,
+        kmInicial: kmInicial,
       ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
-        ),
+    );
+    return jornada;
+  }
+
+  @override
+  Future<void> trocarVeiculoNaJornada({
+    required int trechoAtualId,
+    required int jornadaId,
+    required int novoVeiculoId,
+    required DateTime momentoTroca,
+    int? kmFinalAtual,
+    int? kmInicialNovo,
+  }) async {
+    final int indice = _trechos.indexWhere((t) => t.id == trechoAtualId);
+    final TrechoVeiculo atual = _trechos[indice];
+    _trechos[indice] = TrechoVeiculo(
+      id: atual.id,
+      jornadaId: atual.jornadaId,
+      veiculoId: atual.veiculoId,
+      inicio: atual.inicio,
+      fim: momentoTroca,
+      kmInicial: atual.kmInicial,
+      kmFinal: kmFinalAtual,
+    );
+
+    _trechos.add(
+      TrechoVeiculo(
+        id: _proximoTrechoId++,
+        jornadaId: jornadaId,
+        veiculoId: novoVeiculoId,
+        inicio: momentoTroca,
+        kmInicial: kmInicialNovo,
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ),
+    );
+  }
+
+  @override
+  Future<void> finalizarJornadaETrecho({
+    required int jornadaId,
+    int? trechoAtualId,
+    required DateTime fim,
+    int? kmFinal,
+  }) async {
+    if (trechoAtualId != null) {
+      final int indiceTrecho = _trechos.indexWhere(
+        (t) => t.id == trechoAtualId,
+      );
+      final TrechoVeiculo atual = _trechos[indiceTrecho];
+      _trechos[indiceTrecho] = TrechoVeiculo(
+        id: atual.id,
+        jornadaId: atual.jornadaId,
+        veiculoId: atual.veiculoId,
+        inicio: atual.inicio,
+        fim: fim,
+        kmInicial: atual.kmInicial,
+        kmFinal: kmFinal,
+      );
+    }
+
+    final int indiceJornada = _jornadas.indexWhere((j) => j.id == jornadaId);
+    final Jornada jornada = _jornadas[indiceJornada];
+    _jornadas[indiceJornada] = Jornada(
+      id: jornada.id,
+      inicio: jornada.inicio,
+      fim: fim,
     );
   }
 }

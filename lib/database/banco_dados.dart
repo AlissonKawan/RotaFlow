@@ -8,7 +8,7 @@ class BancoDados {
   static final BancoDados instancia = BancoDados._();
 
   static const String _nomeArquivoBanco = 'rotaflow.db';
-  static const int _versaoBanco = 1;
+  static const int _versaoBanco = 3;
 
   static Database? _banco;
 
@@ -26,6 +26,7 @@ class BancoDados {
       version: _versaoBanco,
       onConfigure: _configurarConexao,
       onCreate: _criarTabelas,
+      onUpgrade: _atualizarBanco,
     );
 
     return _banco!;
@@ -42,7 +43,8 @@ class BancoDados {
       CREATE TABLE veiculos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         placa TEXT NOT NULL,
-        tipo TEXT NOT NULL
+        tipo TEXT NOT NULL,
+        apelido TEXT
       )
     ''');
 
@@ -57,11 +59,21 @@ class BancoDados {
     await db.execute('''
       CREATE TABLE jornadas (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        inicio INTEGER NOT NULL,
+        fim INTEGER
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE trechos_veiculo (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        jornada_id INTEGER NOT NULL,
         veiculo_id INTEGER NOT NULL,
         inicio INTEGER NOT NULL,
         fim INTEGER,
-        km_inicial INTEGER NOT NULL,
+        km_inicial INTEGER,
         km_final INTEGER,
+        FOREIGN KEY (jornada_id) REFERENCES jornadas (id) ON DELETE RESTRICT,
         FOREIGN KEY (veiculo_id) REFERENCES veiculos (id) ON DELETE RESTRICT
       )
     ''');
@@ -87,11 +99,12 @@ class BancoDados {
       )
     ''');
 
+    await db.execute('CREATE INDEX idx_jornadas_inicio ON jornadas (inicio)');
     await db.execute(
-      'CREATE INDEX idx_jornadas_veiculo_id ON jornadas (veiculo_id)',
+      'CREATE INDEX idx_trechos_veiculo_jornada_id ON trechos_veiculo (jornada_id)',
     );
     await db.execute(
-      'CREATE INDEX idx_jornadas_inicio ON jornadas (inicio)',
+      'CREATE INDEX idx_trechos_veiculo_veiculo_id ON trechos_veiculo (veiculo_id)',
     );
     await db.execute(
       'CREATE INDEX idx_visitas_jornada_id ON visitas (jornada_id)',
@@ -99,6 +112,56 @@ class BancoDados {
     await db.execute(
       'CREATE INDEX idx_visitas_empresa_id ON visitas (empresa_id)',
     );
+  }
+
+  /// Aplica migracoes incrementais preservando os registros ja salvos.
+  Future<void> _atualizarBanco(
+    Database db,
+    int versaoAntiga,
+    int versaoNova,
+  ) async {
+    if (versaoAntiga < 2) {
+      await db.execute('ALTER TABLE veiculos ADD COLUMN apelido TEXT');
+    }
+    if (versaoAntiga < 3) {
+      await db.execute('''
+        CREATE TABLE trechos_veiculo (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          jornada_id INTEGER NOT NULL,
+          veiculo_id INTEGER NOT NULL,
+          inicio INTEGER NOT NULL,
+          fim INTEGER,
+          km_inicial INTEGER,
+          km_final INTEGER,
+          FOREIGN KEY (jornada_id) REFERENCES jornadas (id) ON DELETE RESTRICT,
+          FOREIGN KEY (veiculo_id) REFERENCES veiculos (id) ON DELETE RESTRICT
+        )
+      ''');
+      await db.execute('''
+        INSERT INTO trechos_veiculo (jornada_id, veiculo_id, inicio, fim, km_inicial, km_final)
+        SELECT id, veiculo_id, inicio, fim, km_inicial, km_final FROM jornadas
+      ''');
+      await db.execute('''
+        CREATE TABLE jornadas_nova (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          inicio INTEGER NOT NULL,
+          fim INTEGER
+        )
+      ''');
+      await db.execute('''
+        INSERT INTO jornadas_nova (id, inicio, fim)
+        SELECT id, inicio, fim FROM jornadas
+      ''');
+      await db.execute('DROP TABLE jornadas');
+      await db.execute('ALTER TABLE jornadas_nova RENAME TO jornadas');
+      await db.execute('CREATE INDEX idx_jornadas_inicio ON jornadas (inicio)');
+      await db.execute(
+        'CREATE INDEX idx_trechos_veiculo_jornada_id ON trechos_veiculo (jornada_id)',
+      );
+      await db.execute(
+        'CREATE INDEX idx_trechos_veiculo_veiculo_id ON trechos_veiculo (veiculo_id)',
+      );
+    }
   }
 
   /// Fecha a conexao atual com o banco, se estiver aberta.
