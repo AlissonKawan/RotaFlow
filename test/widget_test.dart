@@ -99,7 +99,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Hodômetro final da moto (opcional)'),
+      find.widgetWithText(TextFormField, 'Hodômetro final da moto'),
       '10150',
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Encerrar'));
@@ -239,5 +239,111 @@ void main() {
     await tester.scrollUntilVisible(find.text('Rolatel'), 200);
     expect(find.text('Rolatel'), findsOneWidget);
     expect(appState.activeShift?.stops.first.endTime, isNotNull);
+  });
+
+  testWidgets(
+    'Trocar de moto para carro fora de parada preserva KM da moto ao encerrar',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await LocalStorageService.create();
+      await storage.saveProfile(
+        const UserProfile(
+          driverName: 'Carlos',
+          vehicleInfo: 'MOT1A23',
+          carPlate: 'CAR9B88',
+          monthlyContractValue: 4500.0,
+        ),
+      );
+      final appState = AppState(storage);
+
+      await tester.pumpWidget(RotaFlowApp(appState: appState));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Iniciar jornada agora'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Hodômetro inicial (moto)'),
+        '10000',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Iniciar'));
+      await tester.pumpAndSettle();
+
+      // Troca para carro sem informar KM final da moto ainda
+      await tester.tap(find.text('Trocar veículo (Moto / Carro)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirmar troca'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Carro • CAR9B88'), findsOneWidget);
+
+      // Ao encerrar de carro, o app pede o KM final da moto aberta
+      await tester.scrollUntilVisible(find.text('Encerrar dia'), 200);
+      await tester.tap(find.text('Encerrar dia'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Hodômetro final da moto'),
+        '10095',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Encerrar'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Histórico'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Moto (MOT1A23) + Carro (CAR9B88)'), findsOneWidget);
+      expect(find.text('95 km (moto)'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Aba Servico preenche automaticamente via texto colado e gera previa',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await LocalStorageService.create();
+    await storage.saveProfile(
+      const UserProfile(
+        driverName: 'Carlos',
+        monthlyContractValue: 4500.0,
+      ),
+    );
+    final appState = AppState(storage);
+
+    await tester.pumpWidget(RotaFlowApp(appState: appState));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Serviço'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Divulgar Serviço'), findsOneWidget);
+
+    await tester.tap(find.text('Colar ou digitar texto bruto'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).last,
+      'Retira:\nALFA TESTE\nVolume: 2\nPeso: 3kg\nAv. Exemplo, 100 - Vila Prudente, São Paulo - SP\nEntrega:\nBETA TESTE\nR. Modelo, 200 - Lapa, São Paulo - SP',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Preencher'));
+    await tester.pumpAndSettle();
+
+    final listScrollable = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+
+    await tester.scrollUntilVisible(
+      find.text('Prévia para WhatsApp'),
+      300,
+      scrollable: listScrollable,
+    );
+
+    expect(
+      find.textContaining('VILA PRUDENTE X LAPA'),
+      findsWidgets,
+    );
+    expect(find.textContaining('*JNS EXPRESS ⚫🩵*'), findsOneWidget);
   });
 }

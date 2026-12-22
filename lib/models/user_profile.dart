@@ -24,6 +24,7 @@ class UserProfile {
     this.overtimeHourlyRate = 0.0,
     this.monthlyContractValue = 0.0,
     this.deductStopsFromWorkedTime = true,
+    this.cabecalhoServico = 'JNS EXPRESS ⚫🩵',
   });
 
   factory UserProfile.defaults() => const UserProfile();
@@ -40,6 +41,7 @@ class UserProfile {
   final double overtimeHourlyRate;
   final double monthlyContractValue;
   final bool deductStopsFromWorkedTime;
+  final String cabecalhoServico;
 
   Duration get overtimeThreshold =>
       Duration(minutes: overtimeThresholdMinutes < 0 ? 0 : overtimeThresholdMinutes);
@@ -72,6 +74,7 @@ class UserProfile {
     double? overtimeHourlyRate,
     double? monthlyContractValue,
     bool? deductStopsFromWorkedTime,
+    String? cabecalhoServico,
   }) {
     return UserProfile(
       driverName: driverName ?? this.driverName,
@@ -88,6 +91,7 @@ class UserProfile {
       monthlyContractValue: monthlyContractValue ?? this.monthlyContractValue,
       deductStopsFromWorkedTime:
           deductStopsFromWorkedTime ?? this.deductStopsFromWorkedTime,
+      cabecalhoServico: cabecalhoServico ?? this.cabecalhoServico,
     );
   }
 
@@ -105,6 +109,7 @@ class UserProfile {
       'overtimeHourlyRate': overtimeHourlyRate,
       'monthlyContractValue': monthlyContractValue,
       'deductStopsFromWorkedTime': deductStopsFromWorkedTime,
+      'cabecalhoServico': cabecalhoServico,
     };
   }
 
@@ -128,6 +133,10 @@ class UserProfile {
           (json['monthlyContractValue'] as num?)?.toDouble() ?? 0.0,
       deductStopsFromWorkedTime:
           json['deductStopsFromWorkedTime'] as bool? ?? true,
+      cabecalhoServico:
+          (json['cabecalhoServico'] as String?)?.trim().isNotEmpty == true
+              ? json['cabecalhoServico'] as String
+              : 'JNS EXPRESS ⚫🩵',
     );
   }
 
@@ -146,7 +155,8 @@ class UserProfile {
         other.overtimeThresholdMinutes == overtimeThresholdMinutes &&
         other.overtimeHourlyRate == overtimeHourlyRate &&
         other.monthlyContractValue == monthlyContractValue &&
-        other.deductStopsFromWorkedTime == deductStopsFromWorkedTime;
+        other.deductStopsFromWorkedTime == deductStopsFromWorkedTime &&
+        other.cabecalhoServico == cabecalhoServico;
   }
 
   @override
@@ -163,5 +173,6 @@ class UserProfile {
         overtimeHourlyRate,
         monthlyContractValue,
         deductStopsFromWorkedTime,
+        cabecalhoServico,
       );
 }

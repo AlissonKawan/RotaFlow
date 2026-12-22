@@ -224,6 +224,133 @@ void main() {
       );
     });
 
+    test('preserva KM da moto ao trocar para carro e voltar para moto sem redigitar KM',
+        () {
+      const profile = UserProfile();
+
+      final jornadaMistaSemKmNaTroca = WorkShift(
+        id: 'mix-preservado-1',
+        startTime: DateTime(2026, 12, 5, 8, 0),
+        endTime: DateTime(2026, 12, 5, 17, 40),
+        vehicleType: VehicleType.moto,
+        vehiclePlate: 'MOT1A23',
+        startOdometerKm: 10000,
+        endOdometerKm: 10120,
+        stops: [
+          RouteStop(
+            id: 's1',
+            startTime: DateTime(2026, 12, 5, 10, 0),
+            endTime: DateTime(2026, 12, 5, 10, 0),
+            reason: 'Troca de veículo',
+            deductFromWorkedTime: false,
+            switchedToVehicleType: VehicleType.carro,
+            switchedToVehiclePlate: 'CAR9B88',
+          ),
+          RouteStop(
+            id: 's2',
+            startTime: DateTime(2026, 12, 5, 14, 0),
+            endTime: DateTime(2026, 12, 5, 14, 0),
+            reason: 'Troca de veículo',
+            deductFromWorkedTime: false,
+            switchedToVehicleType: VehicleType.moto,
+            switchedToVehiclePlate: 'MOT1A23',
+          ),
+        ],
+      );
+
+      expect(jornadaMistaSemKmNaTroca.usouMoto, isTrue);
+      expect(jornadaMistaSemKmNaTroca.usouCarro, isTrue);
+      expect(jornadaMistaSemKmNaTroca.usouAmbosVeiculos, isTrue);
+      expect(
+        jornadaMistaSemKmNaTroca.resumoVeiculos,
+        'Moto (MOT1A23) + Carro (CAR9B88)',
+      );
+      expect(
+        ShiftCalculator.calculateShift(jornadaMistaSemKmNaTroca, profile)
+            .distanceKm,
+        closeTo(120.0, 0.001),
+      );
+    });
+
+    test('contabiliza KM da moto mesmo encerrando a jornada de carro com trecho aberto',
+        () {
+      const profile = UserProfile();
+
+      final jornadaEmAndamento = WorkShift(
+        id: 'mix-encerrando-carro',
+        startTime: DateTime(2026, 12, 6, 8, 0),
+        vehicleType: VehicleType.moto,
+        vehiclePlate: 'MOT1A23',
+        startOdometerKm: 20000,
+        stops: [
+          RouteStop(
+            id: 's1',
+            startTime: DateTime(2026, 12, 6, 13, 0),
+            endTime: DateTime(2026, 12, 6, 13, 0),
+            reason: 'Troca de veículo',
+            deductFromWorkedTime: false,
+            switchedToVehicleType: VehicleType.carro,
+            switchedToVehiclePlate: 'CAR9B88',
+          ),
+        ],
+      );
+
+      expect(jornadaEmAndamento.kmInicialMotoEmAberto, closeTo(20000.0, 0.001));
+
+      final jornadaEncerrada = jornadaEmAndamento.copyWith(
+        endTime: DateTime(2026, 12, 6, 17, 30),
+        endOdometerKm: 20085,
+      );
+
+      expect(jornadaEncerrada.kmInicialMotoEmAberto, isNull);
+      expect(
+        ShiftCalculator.calculateShift(jornadaEncerrada, profile).distanceKm,
+        closeTo(85.0, 0.001),
+      );
+    });
+
+    test('continua contagem de KM ao voltar para mesma moto apos fechar trecho anterior',
+        () {
+      const profile = UserProfile();
+
+      final jornada = WorkShift(
+        id: 'mix-continua-moto',
+        startTime: DateTime(2026, 12, 7, 8, 0),
+        endTime: DateTime(2026, 12, 7, 17, 0),
+        vehicleType: VehicleType.moto,
+        vehiclePlate: 'MOT1A23',
+        startOdometerKm: 1000,
+        endOdometerKm: 1150,
+        stops: [
+          RouteStop(
+            id: 's1',
+            startTime: DateTime(2026, 12, 7, 11, 0),
+            endTime: DateTime(2026, 12, 7, 11, 0),
+            reason: 'Troca de veículo',
+            deductFromWorkedTime: false,
+            switchedToVehicleType: VehicleType.carro,
+            switchedToVehiclePlate: 'CAR9B88',
+            previousVehicleEndOdometerKm: 1080, // +80 km
+          ),
+          RouteStop(
+            id: 's2',
+            startTime: DateTime(2026, 12, 7, 14, 0),
+            endTime: DateTime(2026, 12, 7, 14, 0),
+            reason: 'Troca de veículo',
+            deductFromWorkedTime: false,
+            switchedToVehicleType: VehicleType.moto,
+            switchedToVehiclePlate: 'MOT1A23',
+            // sem newVehicleStartOdometerKm -> continua de 1080 ate 1150 (+70 km)
+          ),
+        ],
+      );
+
+      expect(
+        ShiftCalculator.calculateShift(jornada, profile).distanceKm,
+        closeTo(150.0, 0.001),
+      );
+    });
+
     test('afterTime calculates overtime starting from configured clock time',
         () {
       const profile = UserProfile(

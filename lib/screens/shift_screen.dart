@@ -252,10 +252,19 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
 
   Future<void> _finishShift(WorkShift shift) async {
     double? endKm = shift.endOdometerKm;
+    final kmInicialAberto = shift.kmInicialMotoEmAberto;
+    final precisaPedirKmFinalMoto =
+        shift.currentVehicleType.tracksKm || kmInicialAberto != null;
 
-    if (shift.currentVehicleType.tracksKm) {
-      final minKm = shift.currentSegmentStartKm;
-      final kmController = TextEditingController();
+    if (precisaPedirKmFinalMoto) {
+      final minKm = shift.currentSegmentStartKm ?? kmInicialAberto;
+      final encerrandoDeCarroComMotoAberta =
+          !shift.currentVehicleType.tracksKm && kmInicialAberto != null;
+      final kmController = TextEditingController(
+        text: endKm != null
+            ? endKm.toStringAsFixed(1).replaceAll('.', ',')
+            : '',
+      );
       final formKey = GlobalKey<FormState>();
 
       final confirmed = await showDialog<bool>(
@@ -264,25 +273,47 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
           title: const Text('Encerrar jornada'),
           content: Form(
             key: formKey,
-            child: TextFormField(
-              controller: kmController,
-              autofocus: true,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Hodômetro final da moto (opcional)',
-                hintText: 'Ex.: 45390',
-                suffixText: 'km',
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) return null;
-                final parsed = AppFormatters.parseDecimal(value);
-                if (parsed == null || parsed < 0) return 'Informe um KM válido';
-                if (minKm != null && parsed < minKm) {
-                  return 'KM final menor que inicial (${AppFormatters.km(minKm)})';
-                }
-                return null;
-              },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (encerrandoDeCarroComMotoAberta) ...[
+                  Text(
+                    'Você rodou de moto hoje (KM inicial: ${AppFormatters.km(kmInicialAberto)}). '
+                    'Informe o KM final da moto para contabilizar essa quilometragem.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                ] else if (minKm != null) ...[
+                  Text(
+                    'KM inicial da moto: ${AppFormatters.km(minKm)}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                TextFormField(
+                  controller: kmController,
+                  autofocus: true,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Hodômetro final da moto',
+                    hintText: 'Ex.: 45390',
+                    suffixText: 'km',
+                  ),
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) return null;
+                    final parsed = AppFormatters.parseDecimal(value);
+                    if (parsed == null || parsed < 0) {
+                      return 'Informe um KM válido';
+                    }
+                    if (minKm != null && parsed < minKm) {
+                      return 'KM final menor que inicial (${AppFormatters.km(minKm)})';
+                    }
+                    return null;
+                  },
+                ),
+              ],
             ),
           ),
           actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
@@ -323,7 +354,10 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
         ),
       );
       if (confirmed != true) return;
-      endKm = AppFormatters.parseDecimal(kmController.text) ?? endKm;
+      final parsedEndKm = AppFormatters.parseDecimal(kmController.text);
+      if (parsedEndKm != null) {
+        endKm = parsedEndKm;
+      }
     }
 
     final now = DateTime.now();
@@ -470,14 +504,15 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _switchVehicleAtStop(WorkShift shift, RouteStop stop) async {
+  Future<void> _switchVehicleAtStop(WorkShift shift, {RouteStop? stop}) async {
     final profile = widget.appState.profile;
     final currentType = shift.currentVehicleType;
+    final minPrevKm = shift.currentSegmentStartKm;
+    final kmMotoAberto = shift.kmInicialMotoEmAberto;
+    final ultimoKmFechado = shift.ultimoKmFinalMotoFechado;
     var newType =
         currentType == VehicleType.moto ? VehicleType.carro : VehicleType.moto;
-    var savedPlate = (stop.switchedToVehiclePlate ?? '').isNotEmpty
-        ? stop.switchedToVehiclePlate!
-        : profile.plateFor(newType);
+    var savedPlate = profile.plateFor(newType);
     var editingPlate = savedPlate.isEmpty;
     final plateController = TextEditingController(text: savedPlate);
     final prevEndKmController = TextEditingController();
@@ -489,7 +524,11 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: Text('Trocar veículo (${stop.reason})'),
+          title: Text(
+            stop != null
+                ? 'Trocar veículo (${stop.reason})'
+                : 'Trocar veículo',
+          ),
           content: Form(
             key: formKey,
             child: SingleChildScrollView(
@@ -497,6 +536,12 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text(
+                    'Veículo atual: ${currentType.label}'
+                    '${shift.currentVehiclePlate.isNotEmpty ? ' (${shift.currentVehiclePlate})' : ''}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 10),
                   SegmentedButton<VehicleType>(
                     segments: const [
                       ButtonSegment(
@@ -585,10 +630,25 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
                       controller: prevEndKmController,
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'KM final da moto anterior',
+                        helperText: minPrevKm != null
+                            ? 'KM inicial: ${AppFormatters.km(minPrevKm)}. Se for voltar para a mesma moto, pode informar no fim do dia.'
+                            : 'Se for voltar para a mesma moto, pode informar no fim do dia.',
+                        helperMaxLines: 2,
                         suffixText: 'km',
                       ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) return null;
+                        final parsed = AppFormatters.parseDecimal(value);
+                        if (parsed == null || parsed < 0) {
+                          return 'Informe um KM válido';
+                        }
+                        if (minPrevKm != null && parsed < minPrevKm) {
+                          return 'KM final menor que inicial (${AppFormatters.km(minPrevKm)})';
+                        }
+                        return null;
+                      },
                     ),
                   ],
                   if (newType.tracksKm) ...[
@@ -597,10 +657,36 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
                       controller: newStartKmController,
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'KM inicial da nova moto',
+                      decoration: InputDecoration(
+                        labelText: 'KM inicial da moto',
+                        hintText: ultimoKmFechado != null
+                            ? 'Ex.: ${ultimoKmFechado.toInt()}'
+                            : 'Ex.: 45210',
+                        helperText: !currentType.tracksKm &&
+                                kmMotoAberto != null
+                            ? 'KM inicial anterior (${AppFormatters.km(kmMotoAberto)}) será mantido se deixar em branco.'
+                            : (!currentType.tracksKm && ultimoKmFechado != null
+                                ? 'Se for a mesma moto, continua de ${AppFormatters.km(ultimoKmFechado)} se deixar em branco.'
+                                : null),
+                        helperMaxLines: 2,
                         suffixText: 'km',
                       ),
+                      validator: (value) {
+                        if (value == null || value.trim().isEmpty) return null;
+                        final parsed = AppFormatters.parseDecimal(value);
+                        if (parsed == null || parsed < 0) {
+                          return 'Informe um KM válido';
+                        }
+                        return null;
+                      },
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Trecho de carro não contabiliza KM; os KM da moto continuam separados e preservados.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
                     ),
                   ],
                 ],
@@ -615,7 +701,11 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   FilledButton(
-                    onPressed: () => Navigator.of(context).pop(true),
+                    onPressed: () {
+                      if (formKey.currentState?.validate() ?? false) {
+                        Navigator.of(context).pop(true);
+                      }
+                    },
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(64),
                       textStyle: const TextStyle(
@@ -644,20 +734,44 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
 
     if (confirmed != true) return;
 
-    final updatedStop = stop.copyWith(
-      switchedToVehicleType: newType,
-      switchedToVehiclePlate: plateController.text.trim().toUpperCase(),
-      previousVehicleEndOdometerKm: currentType.tracksKm
-          ? AppFormatters.parseDecimal(prevEndKmController.text)
-          : null,
-      newVehicleStartOdometerKm: newType.tracksKm
-          ? AppFormatters.parseDecimal(newStartKmController.text)
-          : null,
-    );
+    final placaNova = plateController.text.trim().toUpperCase();
+    final kmFinalAnterior = currentType.tracksKm
+        ? AppFormatters.parseDecimal(prevEndKmController.text)
+        : null;
+    final kmInicialNovo = newType.tracksKm
+        ? AppFormatters.parseDecimal(newStartKmController.text)
+        : null;
 
-    final updatedStops = shift.stops.map((s) {
-      return s.id == stop.id ? updatedStop : s;
-    }).toList();
+    // Se estamos numa parada que ainda nao teve troca, anexa a troca nela.
+    // Caso contrario (fora de parada ou parada ja teve troca), cria um registro
+    // de troca instantaneo para nao sobrescrever a troca anterior.
+    final List<RouteStop> updatedStops;
+    if (stop != null && !stop.hasVehicleSwitch) {
+      final updatedStop = stop.copyWith(
+        switchedToVehicleType: newType,
+        switchedToVehiclePlate: placaNova,
+        previousVehicleEndOdometerKm: kmFinalAnterior,
+        newVehicleStartOdometerKm: kmInicialNovo,
+      );
+      updatedStops = shift.stops.map((s) {
+        return s.id == stop.id ? updatedStop : s;
+      }).toList();
+    } else {
+      final now = DateTime.now();
+      final trocaStop = RouteStop(
+        id: 'stop_${now.microsecondsSinceEpoch}',
+        startTime: now,
+        endTime: now,
+        reason: 'Troca de veículo',
+        deductFromWorkedTime: false,
+        switchedToVehicleType: newType,
+        switchedToVehiclePlate: placaNova,
+        previousVehicleEndOdometerKm: kmFinalAnterior,
+        newVehicleStartOdometerKm: kmInicialNovo,
+      );
+      updatedStops = [...shift.stops, trocaStop];
+    }
+
     await widget.appState.upsertShift(shift.copyWith(stops: updatedStops));
   }
 
@@ -742,7 +856,7 @@ class _ShiftScreenState extends State<ShiftScreen> with WidgetsBindingObserver {
               shift: active,
               onMarkArrival: () => _markArrival(active),
               onMarkDeparture: (stop) => _markDeparture(active, stop),
-              onSwitchVehicle: (stop) => _switchVehicleAtStop(active, stop),
+              onSwitchVehicle: (stop) => _switchVehicleAtStop(active, stop: stop),
               onEditShift: () => _editShift(active),
               onFinishShift: () => _finishShift(active),
               appState: widget.appState,
@@ -857,7 +971,7 @@ class _ActiveShiftView extends StatelessWidget {
   final AppState appState;
   final VoidCallback onMarkArrival;
   final ValueChanged<RouteStop> onMarkDeparture;
-  final ValueChanged<RouteStop> onSwitchVehicle;
+  final ValueChanged<RouteStop?> onSwitchVehicle;
   final VoidCallback onEditShift;
   final VoidCallback onFinishShift;
 
@@ -958,11 +1072,15 @@ class _ActiveShiftView extends StatelessWidget {
                       label: 'Hora extra',
                       value: AppFormatters.duration(summary.overtimeDuration),
                     ),
-                    if (currentVehicle.tracksKm &&
-                        shift.currentSegmentStartKm != null)
+                    if (shift.kmInicialMotoEmAberto != null)
                       _MetricChip(
-                        label: 'KM inicial',
-                        value: AppFormatters.km(shift.currentSegmentStartKm!),
+                        label: 'KM inicial (moto)',
+                        value: AppFormatters.km(shift.kmInicialMotoEmAberto!),
+                      ),
+                    if (summary.distanceKm > 0)
+                      _MetricChip(
+                        label: 'KM moto parcial',
+                        value: AppFormatters.km(summary.distanceKm),
                       ),
                   ],
                 ),
@@ -1041,7 +1159,7 @@ class _ActiveShiftView extends StatelessWidget {
               ),
             ),
           )
-        else
+        else ...[
           FilledButton.icon(
             onPressed: onMarkArrival,
             icon: const Icon(Icons.add_location_alt_outlined, size: 32),
@@ -1054,6 +1172,20 @@ class _ActiveShiftView extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () => onSwitchVehicle(null),
+            icon: const Icon(Icons.swap_horiz_rounded, size: 26),
+            label: const Text('Trocar veículo (Moto / Carro)'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(64),
+              textStyle: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
         FilledButton.tonalIcon(
           onPressed: onFinishShift,

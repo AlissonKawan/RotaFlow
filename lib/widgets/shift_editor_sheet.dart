@@ -315,6 +315,12 @@ class _StopEditorDialogState extends State<StopEditorDialog> {
                       labelText: 'KM final da moto anterior',
                       suffixText: 'km',
                     ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return null;
+                      final parsed = AppFormatters.parseDecimal(value);
+                      if (parsed == null || parsed < 0) return 'KM inválido';
+                      return null;
+                    },
                   ),
                 ],
                 if (_newVehicleType.tracksKm) ...[
@@ -328,6 +334,12 @@ class _StopEditorDialogState extends State<StopEditorDialog> {
                       labelText: 'KM inicial da nova moto',
                       suffixText: 'km',
                     ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) return null;
+                      final parsed = AppFormatters.parseDecimal(value);
+                      if (parsed == null || parsed < 0) return 'KM inválido';
+                      return null;
+                    },
                   ),
                 ],
               ],
@@ -490,6 +502,20 @@ class _ShiftEditorSheetState extends State<ShiftEditorSheet> {
 
   VehicleType get _finalVehicleType => _vehicleBeforeStopIndex(null);
 
+  bool get _temTrechoMotoEmAberto {
+    final previa = WorkShift(
+      id: 'preview',
+      startTime: _combineDateAndTime(_date, _startTime),
+      vehicleType: _vehicleType,
+      vehiclePlate: _plateController.text.trim().toUpperCase(),
+      startOdometerKm: _vehicleType.tracksKm
+          ? AppFormatters.parseDecimal(_startKmController.text)
+          : null,
+      stops: _stops,
+    );
+    return previa.kmInicialMotoEmAberto != null;
+  }
+
   DateTime _combineDateAndTime(DateTime date, TimeOfDay time) {
     return DateTime(date.year, date.month, date.day, time.hour, time.minute);
   }
@@ -564,7 +590,9 @@ class _ShiftEditorSheetState extends State<ShiftEditorSheet> {
     final startKm = _vehicleType.tracksKm
         ? AppFormatters.parseDecimal(_startKmController.text)
         : null;
-    final endKm = _finalVehicleType.tracksKm
+    final podeTerKmFinalMoto =
+        _finalVehicleType.tracksKm || _temTrechoMotoEmAberto;
+    final endKm = podeTerKmFinalMoto
         ? AppFormatters.parseDecimal(_endKmController.text)
         : null;
 
@@ -589,7 +617,7 @@ class _ShiftEditorSheetState extends State<ShiftEditorSheet> {
     final theme = Theme.of(context);
     final isEditing = widget.initialShift != null;
     final showStartKm = _vehicleType.tracksKm;
-    final showEndKm = _finalVehicleType.tracksKm;
+    final showEndKm = _finalVehicleType.tracksKm || _temTrechoMotoEmAberto;
 
     return Padding(
       padding: EdgeInsets.only(

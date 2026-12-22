@@ -9,6 +9,8 @@ class LocalStorageService {
 
   static const _profileKey = 'rotaflow_user_profile_v1';
   static const _shiftsKey = 'rotaflow_work_shifts_v1';
+  static const _lastDriveSyncKey = 'rotaflow_ultimo_sync_drive_v1';
+  static const _pendingDriveSyncKey = 'rotaflow_sync_pendente_v1';
 
   final SharedPreferences _prefs;
 
@@ -82,5 +84,23 @@ class LocalStorageService {
       if (shift.isOngoing) return shift;
     }
     return null;
+  }
+
+  DateTime? loadLastDriveSync() {
+    final raw = _prefs.getString(_lastDriveSyncKey);
+    if (raw == null || raw.isEmpty) return null;
+    return DateTime.tryParse(raw);
+  }
+
+  Future<void> saveLastDriveSync(DateTime dateTime) async {
+    await _prefs.setString(_lastDriveSyncKey, dateTime.toIso8601String());
+  }
+
+  bool loadPendingDriveSync() {
+    return _prefs.getBool(_pendingDriveSyncKey) ?? false;
+  }
+
+  Future<void> savePendingDriveSync(bool pending) async {
+    await _prefs.setBool(_pendingDriveSyncKey, pending);
   }
 }

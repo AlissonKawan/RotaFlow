@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:rotaflow/models/user_profile.dart';
 import 'package:rotaflow/models/vehicle_type.dart';
+import 'package:rotaflow/services/servico_google_drive.dart';
 import 'package:rotaflow/state/app_state.dart';
 import 'package:rotaflow/utils/formatters.dart';
 
@@ -63,6 +64,98 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _deductStops = p.deductStopsFromWorkedTime;
   }
 
+  void _aplicarPerfilNosCampos(UserProfile p) {
+    _driverNameController.text = p.driverName;
+    _motoPlateController.text = p.vehicleInfo;
+    _carPlateController.text = p.carPlate;
+    _thresholdHoursController.text = '${p.overtimeThresholdMinutes ~/ 60}';
+    _thresholdMinutesController.text = '${p.overtimeThresholdMinutes % 60}';
+    _contractValueController.text = p.monthlyContractValue > 0
+        ? p.monthlyContractValue.toStringAsFixed(2).replaceAll('.', ',')
+        : '';
+    _overtimeRateController.text = p.overtimeHourlyRate > 0
+        ? p.overtimeHourlyRate.toStringAsFixed(2).replaceAll('.', ',')
+        : '';
+    setState(() {
+      _workPeriodStart = p.workPeriodStart;
+      _workPeriodEnd = p.workPeriodEnd;
+      _overtimeRuleType = p.overtimeRuleType;
+      _overtimeStartTime = p.overtimeStartTime;
+      _defaultVehicleType = p.defaultVehicleType;
+      _deductStops = p.deductStopsFromWorkedTime;
+    });
+  }
+
+  void _mostrarAviso(String mensagem) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(mensagem), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  Future<void> _conectarDrive() async {
+    try {
+      final conta = await widget.appState.conectarGoogleDrive();
+      _mostrarAviso('Conta conectada: ${conta.email}');
+    } on ErroGoogleDrive catch (erro) {
+      _mostrarAviso(erro.mensagem);
+    } catch (_) {
+      _mostrarAviso('Não foi possível conectar ao Google Drive.');
+    }
+  }
+
+  Future<void> _sincronizarDrive() async {
+    try {
+      await widget.appState.sincronizarBackupDrive();
+      _mostrarAviso('Backup salvo no Google Drive com sucesso!');
+    } on ErroGoogleDrive catch (erro) {
+      _mostrarAviso(erro.mensagem);
+    } catch (_) {
+      _mostrarAviso('Erro ao enviar backup para o Google Drive.');
+    }
+  }
+
+  Future<void> _confirmarERestaurarDrive() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Restaurar do Google Drive?'),
+        content: const Text(
+          'Isso vai substituir as rotas e configurações deste aparelho '
+          'pelo último backup salvo na pasta RotaFlow do seu Google Drive.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Restaurar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+
+    try {
+      final resultado = await widget.appState.restaurarBackupDrive();
+      _aplicarPerfilNosCampos(widget.appState.profile);
+      _mostrarAviso(
+        'Restauração concluída! ${resultado.totalJornadas} jornada(s) recuperada(s).',
+      );
+    } on ErroGoogleDrive catch (erro) {
+      _mostrarAviso(erro.mensagem);
+    } catch (erro) {
+      _mostrarAviso('Não foi possível restaurar o backup: $erro');
+    }
+  }
+
+  Future<void> _desconectarDrive() async {
+    await widget.appState.desconectarGoogleDrive();
+    _mostrarAviso('Conta Google desconectada deste aparelho.');
+  }
+
   @override
   void dispose() {
     _driverNameController.dispose();
@@ -91,7 +184,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Duration _workPeriodDuration() {
     final start = _parseTimeOfDay(_workPeriodStart);
     final end = _parseTimeOfDay(_workPeriodEnd);
-    var diffMinutes = (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute);
+    var diffMinutes =
+        (end.hour * 60 + end.minute) - (start.hour * 60 + start.minute);
     if (diffMinutes <= 0) diffMinutes += 24 * 60;
     return Duration(minutes: diffMinutes);
   }
@@ -105,7 +199,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _pickPeriodTime({required bool isStart}) async {
-    final initial = _parseTimeOfDay(isStart ? _workPeriodStart : _workPeriodEnd);
+    final initial = _parseTimeOfDay(
+      isStart ? _workPeriodStart : _workPeriodEnd,
+    );
     final picked = await showTimePicker(
       context: context,
       initialTime: initial,
@@ -161,6 +257,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       overtimeHourlyRate: overtimeRate,
       monthlyContractValue: contractValue,
       deductStopsFromWorkedTime: _deductStops,
+      cabecalhoServico: widget.appState.profile.cabecalhoServico,
     );
 
     setState(() => _saving = true);
@@ -182,15 +279,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final saved = widget.appState.profile;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Perfil e Configurações'),
-      ),
+      appBar: AppBar(title: const Text('Perfil e Configurações')),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
             _SummaryBanner(profile: saved),
+            const SizedBox(height: 16),
+            _DriveBackupCard(
+              appState: widget.appState,
+              onConectar: _conectarDrive,
+              onSincronizar: _sincronizarDrive,
+              onRestaurar: _confirmarERestaurarDrive,
+              onDesconectar: _desconectarDrive,
+            ),
             const SizedBox(height: 16),
             _SectionCard(
               title: 'Motorista e Veículo',
@@ -241,7 +344,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   textCapitalization: TextCapitalization.characters,
                   decoration: const InputDecoration(
                     labelText: 'Placa do Carro (opcional)',
-                    hintText: 'Ex.: XYZ9E88 (usada direto ao iniciar/trocar p/ carro)',
+                    hintText:
+                        'Ex.: XYZ9E88 (usada direto ao iniciar/trocar p/ carro)',
                     prefixIcon: Icon(Icons.directions_car),
                   ),
                 ),
@@ -395,8 +499,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 TextFormField(
                   controller: _contractValueController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'Valor do contrato mensal',
                     hintText: 'Ex.: 4500,00',
@@ -414,8 +519,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _overtimeRateController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: const InputDecoration(
                     labelText: 'Valor da hora extra',
                     hintText: 'Ex.: 35,00',
@@ -479,10 +585,7 @@ class _SummaryBanner extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
-                  Icons.tune_rounded,
-                  color: colorScheme.onPrimaryContainer,
-                ),
+                Icon(Icons.tune_rounded, color: colorScheme.onPrimaryContainer),
                 const SizedBox(width: 8),
                 Text(
                   'Resumo salvo',
@@ -603,6 +706,153 @@ class _TimePickerTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DriveBackupCard extends StatelessWidget {
+  const _DriveBackupCard({
+    required this.appState,
+    required this.onConectar,
+    required this.onSincronizar,
+    required this.onRestaurar,
+    required this.onDesconectar,
+  });
+
+  final AppState appState;
+  final VoidCallback onConectar;
+  final VoidCallback onSincronizar;
+  final VoidCallback onRestaurar;
+  final VoidCallback onDesconectar;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final conta = appState.contaDrive;
+    final ultimoSync = appState.ultimoSyncDrive;
+    final sincronizando = appState.sincronizandoDrive;
+
+    final textoUltimoSync = ultimoSync == null
+        ? 'Ainda não sincronizado neste aparelho'
+        : 'Último backup: ${AppFormatters.date(ultimoSync)} às ${AppFormatters.time(ultimoSync)}';
+
+    return _SectionCard(
+      title: 'Backup no Google Drive',
+      subtitle:
+          'Salve suas rotas e configurações na nuvem para nunca perder ao trocar de celular.',
+      icon: Icons.cloud_done_outlined,
+      children: [
+        if (conta == null) ...[
+          Text(
+            'Nenhuma conta Google conectada.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: sincronizando ? null : onConectar,
+            icon: sincronizando
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.login_outlined),
+            label: Text(
+              sincronizando ? 'Conectando...' : 'Conectar Google Drive',
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+          ),
+        ] else ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colors.outlineVariant),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline,
+                      size: 18,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        conta.email,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  textoUltimoSync,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+                if (appState.syncPendente) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Há alterações novas aguardando sincronização.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.tertiary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: sincronizando ? null : onSincronizar,
+            icon: sincronizando
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.cloud_upload_outlined),
+            label: Text(
+              sincronizando ? 'Sincronizando...' : 'Sincronizar agora',
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: sincronizando ? null : onRestaurar,
+            icon: const Icon(Icons.cloud_download_outlined),
+            label: const Text('Restaurar do Drive'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: sincronizando ? null : onDesconectar,
+              child: const Text('Desconectar conta'),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

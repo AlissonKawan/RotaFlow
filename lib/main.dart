@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:rotaflow/screens/home_shell.dart';
 import 'package:rotaflow/services/local_storage_service.dart';
@@ -7,6 +9,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final storage = await LocalStorageService.create();
   final appState = AppState(storage);
+  unawaited(appState.inicializarDriveSilenciosamente());
   runApp(RotaFlowApp(appState: appState));
 }
 
@@ -57,9 +60,7 @@ class RotaFlowApp extends StatelessWidget {
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: colorScheme.surfaceContainerLowest,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
         ),
       ),
       home: HomeShell(appState: appState),

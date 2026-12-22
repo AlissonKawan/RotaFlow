@@ -3,6 +3,7 @@ import 'package:rotaflow/screens/history_screen.dart';
 import 'package:rotaflow/screens/profile_screen.dart';
 import 'package:rotaflow/screens/report_screen.dart';
 import 'package:rotaflow/screens/shift_screen.dart';
+import 'package:rotaflow/screens/tela_solicitacao_servico.dart';
 import 'package:rotaflow/state/app_state.dart';
 
 class HomeShell extends StatefulWidget {
@@ -25,7 +26,7 @@ class _HomeShellState extends State<HomeShell> {
         (widget.appState.activeShift != null ||
                 widget.appState.isProfileConfigured)
             ? 0
-            : 3;
+            : 4;
   }
 
   @override
@@ -37,6 +38,7 @@ class _HomeShellState extends State<HomeShell> {
           ShiftScreen(appState: widget.appState),
           HistoryScreen(appState: widget.appState),
           ReportScreen(appState: widget.appState),
+          TelaSolicitacaoServico(appState: widget.appState),
           ProfileScreen(appState: widget.appState),
         ];
 
@@ -65,6 +67,11 @@ class _HomeShellState extends State<HomeShell> {
                 icon: Icon(Icons.summarize_outlined),
                 selectedIcon: Icon(Icons.summarize),
                 label: 'Relatório',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.campaign_outlined),
+                selectedIcon: Icon(Icons.campaign),
+                label: 'Serviço',
               ),
               NavigationDestination(
                 icon: Icon(Icons.person_outline),

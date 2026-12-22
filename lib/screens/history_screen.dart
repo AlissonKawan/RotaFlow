@@ -170,19 +170,18 @@ class HistoryScreen extends StatelessWidget {
                             runSpacing: 6,
                             children: [
                               _InfoPill(
-                                icon: shift.vehicleType.tracksKm
+                                icon: shift.usouMoto
                                     ? Icons.two_wheeler
                                     : Icons.directions_car,
-                                text: shift.vehiclePlate.isNotEmpty
-                                    ? '${shift.vehicleType.label} (${shift.vehiclePlate})'
-                                    : shift.vehicleType.label,
+                                text: shift.resumoVeiculos,
                               ),
                               _InfoPill(
                                 icon: Icons.route_outlined,
-                                text: summary.distanceKm > 0 ||
-                                        shift.vehicleType.tracksKm
-                                    ? AppFormatters.km(summary.distanceKm)
-                                    : 'Sem KM (carro)',
+                                text: !shift.usouMoto
+                                    ? 'Sem KM (carro)'
+                                    : (shift.usouAmbosVeiculos
+                                        ? '${AppFormatters.km(summary.distanceKm)} (moto)'
+                                        : AppFormatters.km(summary.distanceKm)),
                               ),
                               _InfoPill(
                                 icon: Icons.schedule_outlined,
@@ -210,10 +209,14 @@ class HistoryScreen extends StatelessWidget {
                               final out = stop.endTime != null
                                   ? 'Saída ${AppFormatters.time(stop.endTime!)}'
                                   : 'no local';
+                              final switchLabel = stop.switchedToVehicleType != null
+                                  ? ' • Troca p/ ${stop.switchedToVehicleType!.label}'
+                                      '${(stop.switchedToVehiclePlate ?? '').isNotEmpty ? ' (${stop.switchedToVehiclePlate})' : ''}'
+                                  : '';
                               return Padding(
                                 padding: const EdgeInsets.only(top: 2),
                                 child: Text(
-                                  '• ${stop.reason}: Chegada ${AppFormatters.time(stop.startTime)} • $out',
+                                  '• ${stop.reason}: Chegada ${AppFormatters.time(stop.startTime)} • $out$switchLabel',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colors.onSurfaceVariant,
                                   ),

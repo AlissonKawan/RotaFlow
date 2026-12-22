@@ -62,12 +62,12 @@ class ReportFormatter {
         final extraPart = summary.overtimeDuration > Duration.zero
             ? ' | Extra: ${AppFormatters.duration(summary.overtimeDuration)}'
             : '';
-        final vehicleDesc = shift.vehiclePlate.isNotEmpty
-            ? '${shift.vehicleType.label} (${shift.vehiclePlate})'
-            : shift.vehicleType.label;
-        final kmPart = summary.distanceKm > 0 || shift.vehicleType.tracksKm
-            ? AppFormatters.km(summary.distanceKm)
-            : 'Sem KM (carro)';
+        final vehicleDesc = shift.resumoVeiculos;
+        final kmPart = !shift.usouMoto
+            ? 'Sem KM (carro)'
+            : (shift.usouAmbosVeiculos
+                ? '${AppFormatters.km(summary.distanceKm)} (moto)'
+                : AppFormatters.km(summary.distanceKm));
         buffer.writeln(
           '• ${AppFormatters.date(shift.startTime)} '
           '(${AppFormatters.time(shift.startTime)}-$endLabel) [$vehicleDesc]: '

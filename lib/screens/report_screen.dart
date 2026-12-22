@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:rotaflow/models/shift_summary.dart';
+import 'package:rotaflow/models/user_profile.dart';
 import 'package:rotaflow/models/work_shift.dart';
 import 'package:rotaflow/services/report_formatter.dart';
+import 'package:rotaflow/services/servico_google_drive.dart';
+import 'package:rotaflow/services/servico_relatorio_pdf.dart';
 import 'package:rotaflow/services/shift_calculator.dart';
 import 'package:rotaflow/state/app_state.dart';
 import 'package:rotaflow/utils/formatters.dart';
@@ -20,6 +24,8 @@ class _ReportScreenState extends State<ReportScreen> {
   late DateTime _selectedMonth;
   final Set<String> _deselectedShiftIds = {};
   bool _includeDailyDetails = true;
+  bool _gerandoPdf = false;
+  bool _enviandoPdfDrive = false;
 
   @override
   void initState() {
@@ -59,9 +65,101 @@ class _ReportScreenState extends State<ReportScreen> {
     await SharePlus.instance.share(
       ShareParams(
         text: message,
-        subject: 'Relatório RotaFlow - ${ReportFormatter.monthLabel(_selectedMonth)}',
+        subject:
+            'Relatório RotaFlow - ${ReportFormatter.monthLabel(_selectedMonth)}',
       ),
     );
+  }
+
+  Future<void> _compartilharPdf({
+    required PeriodReportSummary report,
+    required UserProfile profile,
+  }) async {
+    if (_gerandoPdf) return;
+    setState(() => _gerandoPdf = true);
+
+    try {
+      final bytes = await ServicoRelatorioPdf.gerarBytesPdf(
+        relatorio: report,
+        perfil: profile,
+        mesReferencia: _selectedMonth,
+        incluirDetalhesDiarios: _includeDailyDetails,
+      );
+      final arquivo = await ServicoRelatorioPdf.salvarPdfTemporario(
+        bytes: bytes,
+        mesReferencia: _selectedMonth,
+      );
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(arquivo.path)],
+          subject:
+              'Relatório PDF RotaFlow - ${ReportFormatter.monthLabel(_selectedMonth)}',
+        ),
+      );
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível gerar o PDF: $erro'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _gerandoPdf = false);
+      }
+    }
+  }
+
+  Future<void> _salvarPdfNoDrive({
+    required PeriodReportSummary report,
+    required UserProfile profile,
+  }) async {
+    if (_enviandoPdfDrive) return;
+    setState(() => _enviandoPdfDrive = true);
+
+    try {
+      final bytes = await ServicoRelatorioPdf.gerarBytesPdf(
+        relatorio: report,
+        perfil: profile,
+        mesReferencia: _selectedMonth,
+        incluirDetalhesDiarios: _includeDailyDetails,
+      );
+      final nomeArquivo = ServicoRelatorioPdf.nomeArquivoMensal(_selectedMonth);
+      await widget.appState.salvarPdfNoDrive(
+        nomeArquivo: nomeArquivo,
+        bytesPdf: bytes,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'PDF salvo na pasta RotaFlow/Relatorios ($nomeArquivo)!',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } on ErroGoogleDrive catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(erro.mensagem),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (erro) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível salvar o PDF no Drive: $erro'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _enviandoPdfDrive = false);
+      }
+    }
   }
 
   @override
@@ -84,9 +182,7 @@ class _ReportScreenState extends State<ReportScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Relatório Mensal'),
-      ),
+      appBar: AppBar(title: const Text('Relatório Mensal')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
@@ -241,7 +337,8 @@ class _ReportScreenState extends State<ReportScreen> {
                   });
                 },
                 title: Text(
-                  '${AppFormatters.date(shift.startTime)}  •  ${AppFormatters.km(summary.distanceKm)}',
+                  '${AppFormatters.date(shift.startTime)}  •  '
+                  '${!shift.usouMoto ? 'Sem KM (carro)' : (shift.usouAmbosVeiculos ? '${AppFormatters.km(summary.distanceKm)} (moto)' : AppFormatters.km(summary.distanceKm))}',
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
@@ -290,6 +387,65 @@ class _ReportScreenState extends State<ReportScreen> {
                 fontSize: 17,
                 fontWeight: FontWeight.w700,
               ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          FilledButton.tonalIcon(
+            onPressed: _enviandoPdfDrive
+                ? null
+                : () => _salvarPdfNoDrive(report: report, profile: profile),
+            icon: _enviandoPdfDrive
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.cloud_upload_outlined, size: 22),
+            label: Text(
+              _enviandoPdfDrive
+                  ? 'Salvando no Drive...'
+                  : 'Salvar PDF no Drive',
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _gerandoPdf
+                ? null
+                : () => _compartilharPdf(report: report, profile: profile),
+            icon: _gerandoPdf
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.picture_as_pdf_outlined, size: 22),
+            label: Text(_gerandoPdf ? 'Gerando PDF...' : 'Compartilhar PDF'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+            ),
+          ),
+          const SizedBox(height: 10),
+          FilledButton.tonalIcon(
+            onPressed: _enviandoPdfDrive
+                ? null
+                : () => _salvarPdfNoDrive(report: report, profile: profile),
+            icon: _enviandoPdfDrive
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.cloud_upload_outlined, size: 22),
+            label: Text(
+              _enviandoPdfDrive
+                  ? 'Salvando no Drive...'
+                  : 'Salvar PDF no Drive',
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
             ),
           ),
           const SizedBox(height: 10),

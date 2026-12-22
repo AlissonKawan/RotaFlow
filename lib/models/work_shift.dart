@@ -53,51 +53,138 @@ class WorkShift {
     return vehiclePlate;
   }
 
-  /// Start KM of the current active vehicle segment (for validation when finishing).
-  double? get currentSegmentStartKm {
-    for (final stop in stops.reversed) {
+  /// Indica se a jornada teve pelo menos um trecho de moto.
+  bool get usouMoto =>
+      vehicleType == VehicleType.moto ||
+      stops.any((stop) => stop.switchedToVehicleType == VehicleType.moto);
+
+  /// Indica se a jornada teve pelo menos um trecho de carro.
+  bool get usouCarro =>
+      vehicleType == VehicleType.carro ||
+      stops.any((stop) => stop.switchedToVehicleType == VehicleType.carro);
+
+  /// Indica se o motorista utilizou moto e carro na mesma jornada.
+  bool get usouAmbosVeiculos => usouMoto && usouCarro;
+
+  /// Descricao consolidada dos veiculos usados na jornada (sem duplicar).
+  String get resumoVeiculos {
+    final descricoes = <String>[];
+    final vistos = <String>{};
+
+    void adicionar(VehicleType tipo, String placa) {
+      final placaLimpa = placa.trim().toUpperCase();
+      final chave = '${tipo.name}|$placaLimpa';
+      if (!vistos.add(chave)) return;
+      descricoes.add(
+        placaLimpa.isNotEmpty ? '${tipo.label} ($placaLimpa)' : tipo.label,
+      );
+    }
+
+    adicionar(vehicleType, vehiclePlate);
+    for (final stop in stops) {
       if (stop.switchedToVehicleType != null) {
-        return stop.newVehicleStartOdometerKm;
+        adicionar(
+          stop.switchedToVehicleType!,
+          stop.switchedToVehiclePlate ?? '',
+        );
       }
     }
-    return startOdometerKm;
+
+    return descricoes.join(' + ');
+  }
+
+  /// Analisa os trechos de moto da jornada para calcular KM total,
+  /// KM inicial em aberto (caso haja trecho de moto ainda sem KM final)
+  /// e o ultimo KM final de moto registrado.
+  ({
+    double? totalKmMoto,
+    double? kmInicialMotoEmAberto,
+    double? ultimoKmFinalMotoFechado,
+  }) _analisarTrechosMoto() {
+    var tipoAtual = vehicleType;
+    double? kmInicioTrechoAtual = vehicleType.tracksKm ? startOdometerKm : null;
+    double? kmInicioMotoEmAberto = kmInicioTrechoAtual;
+    double? ultimoKmFinalMotoFechado;
+    var totalKmMoto = 0.0;
+    var temTrechoMotoFechado = false;
+
+    for (final stop in stops) {
+      if (stop.switchedToVehicleType != null) {
+        if (tipoAtual.tracksKm) {
+          final kmBase = kmInicioTrechoAtual ?? kmInicioMotoEmAberto;
+          if (kmBase != null && stop.previousVehicleEndOdometerKm != null) {
+            final diff = stop.previousVehicleEndOdometerKm! - kmBase;
+            if (diff > 0) totalKmMoto += diff;
+            temTrechoMotoFechado = true;
+            ultimoKmFinalMotoFechado = stop.previousVehicleEndOdometerKm;
+            kmInicioMotoEmAberto = null;
+          }
+          // Se trocou de moto para carro sem informar KM final da moto,
+          // preserva kmInicioMotoEmAberto para nao zerar os KM da moto.
+        }
+
+        tipoAtual = stop.switchedToVehicleType!;
+        if (tipoAtual.tracksKm) {
+          if (stop.newVehicleStartOdometerKm != null) {
+            kmInicioTrechoAtual = stop.newVehicleStartOdometerKm;
+            kmInicioMotoEmAberto = stop.newVehicleStartOdometerKm;
+          } else if (kmInicioMotoEmAberto != null) {
+            kmInicioTrechoAtual = kmInicioMotoEmAberto;
+          } else if (ultimoKmFinalMotoFechado != null) {
+            kmInicioTrechoAtual = ultimoKmFinalMotoFechado;
+            kmInicioMotoEmAberto = ultimoKmFinalMotoFechado;
+          } else {
+            kmInicioTrechoAtual = null;
+          }
+        } else {
+          kmInicioTrechoAtual = null;
+        }
+      }
+    }
+
+    if (endOdometerKm != null) {
+      final kmBaseFinal = tipoAtual.tracksKm
+          ? (kmInicioTrechoAtual ?? kmInicioMotoEmAberto)
+          : kmInicioMotoEmAberto;
+      if (kmBaseFinal != null) {
+        final diff = endOdometerKm! - kmBaseFinal;
+        if (diff > 0) totalKmMoto += diff;
+        temTrechoMotoFechado = true;
+        ultimoKmFinalMotoFechado = endOdometerKm;
+        kmInicioMotoEmAberto = null;
+      }
+    }
+
+    final totalCalculado = temTrechoMotoFechado
+        ? totalKmMoto
+        : (usouMoto ? null : 0.0);
+
+    return (
+      totalKmMoto: totalCalculado,
+      kmInicialMotoEmAberto: kmInicioMotoEmAberto,
+      ultimoKmFinalMotoFechado: ultimoKmFinalMotoFechado,
+    );
+  }
+
+  /// KM inicial de um trecho de moto que ainda nao teve KM final registrado.
+  double? get kmInicialMotoEmAberto =>
+      _analisarTrechosMoto().kmInicialMotoEmAberto;
+
+  /// Ultimo KM final de moto fechado em alguma troca anterior.
+  double? get ultimoKmFinalMotoFechado =>
+      _analisarTrechosMoto().ultimoKmFinalMotoFechado;
+
+  /// Start KM of the current active vehicle segment (for validation when finishing).
+  double? get currentSegmentStartKm {
+    if (currentVehicleType.tracksKm) {
+      return kmInicialMotoEmAberto ?? ultimoKmFinalMotoFechado;
+    }
+    return kmInicialMotoEmAberto;
   }
 
   /// Calculates total KM traveled ONLY on motorcycle segments.
   /// Car segments never count toward KM.
-  double? get distanceKm {
-    var currentType = vehicleType;
-    var segmentStartKm = startOdometerKm;
-    var totalMotoKm = 0.0;
-    var hasMotoSegment = false;
-
-    for (final stop in stops) {
-      if (stop.switchedToVehicleType != null) {
-        if (currentType.tracksKm &&
-            segmentStartKm != null &&
-            stop.previousVehicleEndOdometerKm != null) {
-          final diff = stop.previousVehicleEndOdometerKm! - segmentStartKm;
-          if (diff > 0) totalMotoKm += diff;
-          hasMotoSegment = true;
-        }
-        currentType = stop.switchedToVehicleType!;
-        segmentStartKm = stop.newVehicleStartOdometerKm;
-      }
-    }
-
-    if (currentType.tracksKm &&
-        segmentStartKm != null &&
-        endOdometerKm != null) {
-      final diff = endOdometerKm! - segmentStartKm;
-      if (diff > 0) totalMotoKm += diff;
-      hasMotoSegment = true;
-    }
-
-    if (!hasMotoSegment) {
-      return vehicleType.tracksKm ? null : 0.0;
-    }
-    return totalMotoKm;
-  }
+  double? get distanceKm => _analisarTrechosMoto().totalKmMoto;
 
   WorkShift copyWith({
     String? id,
